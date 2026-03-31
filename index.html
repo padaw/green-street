@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Green Street</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Inter:wght@400;900&display=swap');
+        
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; margin: 0; overflow: hidden; height: 100vh; color: white; }
+        .heavy { font-family: 'Black Han Sans', sans-serif; }
+        
+        .screen { display: none; height: 100vh; width: 100vw; }
+        .active { display: flex; flex-direction: column; }
+
+        /* FULLSCREEN BUTTON */
+        #fs-toggle {
+            position: fixed; top: 1rem; right: 1rem; z-index: 5000;
+            background: rgba(30, 41, 59, 0.6); border: 2px solid rgba(255,255,255,0.2);
+            padding: 0.5rem 1rem; border-radius: 1rem; font-weight: 800;
+            cursor: pointer; transition: all 0.2s; backdrop-filter: blur(5px);
+        }
+        #fs-toggle:hover { background: #3b82f6; border-color: white; transform: scale(1.05); }
+
+        /* PHASE 1: CITY VIEW */
+        .city-container {
+            display: grid; grid-template-rows: 1fr 200px 1fr;
+            height: 100vh; width: 100vw;
+            background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+        }
+        .shop-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4rem; padding: 2rem 6rem; align-items: center; }
+        .road { background-color: #334155; border-top: 8px solid #fde047; border-bottom: 8px solid #fde047; display: flex; align-items: center; justify-content: center; position: relative; }
+        .road-marks { position: absolute; width: 100%; height: 4px; border-top: 6px dashed rgba(255, 255, 255, 0.2); pointer-events: none; }
+
+        .building {
+            aspect-ratio: 16/10; background: #475569; border-radius: 2.5rem;
+            border-bottom: 12px solid rgba(0,0,0,0.3); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; cursor: pointer;
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .building.done { cursor: default; transform: scale(1.05); }
+
+        /* PHASE 2: COMPETITION VIEW */
+        .game-grid { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; padding: 2rem; gap: 2rem; }
+        .team-pill { background: #1e293b; border-radius: 2rem; padding: 1rem; text-align: center; border: 4px solid #334155; transition: 0.4s; }
+        .active-team { border-color: #fbbf24; transform: scale(1.05); background: #334155; box-shadow: 0 0 40px rgba(251, 191, 36, 0.4); }
+
+        /* PHASE 3: LEADERBOARD */
+        .podium-container { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; gap: 2rem; }
+        .rank-card { 
+            width: 80%; max-width: 800px; padding: 2rem; border-radius: 2rem; 
+            display: flex; justify-content: space-between; align-items: center; border-left: 15px solid; 
+        }
+
+        /* FEEDBACK OVERLAY */
+        #flash-overlay {
+            position: fixed; inset: 0; z-index: 2000; display: none; align-items: center; 
+            justify-content: center; font-family: 'Black Han Sans'; font-size: 8rem; color: white;
+            pointer-events: none; text-shadow: 0 10px 40px rgba(0,0,0,0.6);
+        }
+        .flash-correct { display: flex !important; background: rgba(34, 197, 94, 0.95); animation: flashIn 0.4s ease-out; }
+        .flash-wrong { display: flex !important; background: rgba(239, 68, 68, 0.9); animation: shake 0.3s ease-in-out; }
+
+        @keyframes flashIn { 0% { opacity: 0; transform: scale(0.5); } 100% { opacity: 1; transform: scale(1); } }
+        @keyframes shake { 0%, 100% { transform: translate(0,0); } 25% { transform: translate(-30px, 0); } 75% { transform: translate(30px, 0); } }
+
+        .shop-btn { border-radius: 2rem; padding: 1.2rem; display: flex; flex-direction: column; align-items: center; justify-content: center; border-bottom: 8px solid rgba(0,0,0,0.3); background: #334155; }
+        .shop-btn.disabled { opacity: 0.1; filter: grayscale(1); pointer-events: none; }
+        
+        #modal-overlay { display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.95); z-index: 100; align-items: center; justify-content: center; backdrop-filter: blur(15px); }
+    </style>
+</head>
+<body id="app-root">
+
+    <button id="fs-toggle" onclick="toggleFullScreen()">⛶ </button>
+    <div id="flash-overlay"></div>
+
+    <div id="screen-city" class="screen active">
+        <div class="city-container">
+            <div class="shop-row" id="row-top"></div>
+            <div class="road">
+                <div class="road-marks"></div>
+                <div id="road-content" class="z-10 flex flex-col items-center justify-center text-center">
+                    <span class="heavy text-7xl text-white/10 tracking-[1.5rem] uppercase italic">Green Street</span>
+                </div>
+            </div>
+            <div class="shop-row" id="row-bottom"></div>
+        </div>
+    </div>
+
+    <div id="modal-overlay">
+        <div class="bg-slate-800 p-12 rounded-[4rem] border-8 border-blue-500 max-w-4xl w-full shadow-2xl">
+            <div class="text-center mb-8">
+                <h2 class="heavy text-5xl mb-2 text-yellow-400 italic uppercase">Identify the Shop</h2>
+                <p class="text-blue-300 font-bold uppercase tracking-[0.2em]">Use the clues to name the building</p>
+            </div>
+            <div id="modal-clues" class="space-y-4 mb-10"></div>
+            <div id="modal-choices" class="grid grid-cols-2 gap-6"></div>
+        </div>
+    </div>
+
+    <div id="screen-game" class="screen">
+        <div class="game-grid">
+            <div class="grid grid-cols-5 gap-4" id="scoreboard"></div>
+            <div class="flex gap-8">
+                <div class="w-1/2 bg-slate-800 rounded-[4rem] border-8 border-blue-500 flex flex-col items-center justify-center p-10 text-center">
+                    <div id="avatar" class="text-9xl mb-4">👤</div>
+                    <h2 id="char-name" class="heavy text-6xl text-yellow-400 mb-4 uppercase italic">---</h2>
+                    <p id="clue-text" class="text-4xl font-bold italic leading-snug">---</p>
+                </div>
+                <div class="w-1/2 grid grid-cols-2 gap-4" id="game-shop-grid"></div>
+            </div>
+            <div class="flex justify-between items-center bg-slate-800/80 p-8 rounded-[3rem] border-2 border-slate-700">
+                <div id="turn-display" class="heavy text-4xl text-blue-400 italic uppercase">READY</div>
+                <div id="progress-text" class="text-slate-400 font-black text-xl uppercase tracking-widest">25 MISSIONS REMAINING</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="screen-leaderboard" class="screen">
+        <div class="podium-container">
+            <h1 class="heavy text-8xl text-yellow-400 italic uppercase mb-8">Final Results</h1>
+            <div id="leaderboard-list" class="w-full flex flex-col items-center gap-4"></div>
+            <button onclick="location.reload()" class="mt-8 bg-blue-600 heavy px-10 py-4 rounded-full text-2xl uppercase hover:bg-blue-500 transition-all active:scale-90">Restart Class</button>
+        </div>
+    </div>
+
+    <script>
+        const SHOPS = [
+            { slug: 'electrical_shop', label: 'electrical shop', icon: '⚡', color: 'bg-blue-600', border: 'border-blue-500', clues: ["It's <b>somewhere</b> I can find smartwatches.", "There is <b>something</b> electronic for everyone.", "If you need a laptop, go here."] },
+            { slug: 'florists', label: "florist's", icon: '🌸', color: 'bg-emerald-600', border: 'border-emerald-500', clues: ["There are plants <b>everywhere</b> here.", "I bought <b>something</b> red for my mother here.", "It's <b>somewhere</b> that smells like roses."] },
+            { slug: 'chemists', label: "chemist's", icon: '💊', color: 'bg-red-600', border: 'border-red-500', clues: ["If you have a cough, you'll find <b>something</b>.", "There is <b>someone</b> who sells medicine inside.", "It's <b>somewhere</b> you buy plasters."] },
+            { slug: 'cake_shop', label: 'cake shop', icon: '🍰', color: 'bg-orange-500', border: 'border-orange-500', clues: ["It has sweets and cream <b>everywhere</b>.", "<b>Someone</b> baked <b>something</b> tasty today.", "If you want a chocolate treat, go here."] },
+            { slug: 'clothes_shop', label: 'clothes shop', icon: '👕', color: 'bg-purple-600', border: 'border-purple-500', clues: ["There is <b>something</b> to wear in the window.", "I'm going <b>somewhere</b> to buy a new jacket.", "It's <b>somewhere</b> you find a pair of jeans."] },
+            { slug: 'bookshop', label: 'bookshop', icon: '📚', color: 'bg-indigo-600', border: 'border-indigo-500', clues: ["I bought <b>something</b> to read here.", "There is <b>nowhere</b> better to find a story.", "It's <b>somewhere</b> you can buy a dictionary."] }
+        ];
+
+        const CLUE_DATA = {
+            0: [{n:"Jack", a:"👦", c:"Jack wants to buy <b>something</b> sweet for his sister.", target:"cake_shop"}, {n:"Liam", a:"👨‍🦱", c:"Liam is going <b>somewhere</b> to find headphones.", target:"electrical_shop"}, {n:"Sophie", a:"👩", c:"Sophie needs <b>somewhere</b> that sells roses.", target:"florists"}, {n:"Ben", a:"🧔", c:"Ben went <b>somewhere</b> to buy a comic book.", target:"bookshop"}, {n:"Emma", a:"👧", c:"Emma is looking for <b>something</b> warm.", target:"clothes_shop"}],
+            1: [{n:"Oscar", a:"👴", c:"Oscar is going <b>somewhere</b> to buy medicine.", target:"chemists"}, {n:"Mia", a:"👱‍♀️", c:"Mia wants <b>something</b> for her tablet.", target:"electrical_shop"}, {n:"Noah", a:"👦", c:"Noah wants <b>nothing</b> but a fresh donut.", target:"cake_shop"}, {n:"Lily", a:"👩‍🦳", c:"Lily needs <b>something</b> green for her vase.", target:"florists"}, {n:"Harry", a:"👦", c:"Harry is going <b>somewhere</b> to try a jacket.", target:"clothes_shop"}],
+            2: [{n:"Grace", a:"👩‍🦰", c:"Grace is looking for <b>somewhere</b> to buy a dictionary.", target:"bookshop"}, {n:"Charlie", a:"👱‍♂️", c:"Charlie needs <b>something</b> for his headache.", target:"chemists"}, {n:"Ava", a:"👩", c:"Ava wants <b>somewhere</b> with a birthday cake.", target:"cake_shop"}, {n:"Leo", a:"🧔", c:"Leo is going <b>somewhere</b> to buy a smartphone.", target:"electrical_shop"}, {n:"Daisy", a:"👧", c:"Daisy wants <b>something</b> colorful to wear.", target:"clothes_shop"}],
+            3: [{n:"George", a:"👨", c:"George is going <b>somewhere</b> to find a map.", target:"bookshop"}, {n:"Ruby", a:"👩‍🦱", c:"Ruby is looking for <b>somewhere</b> with tulips.", target:"florists"}, {n:"Arthur", a:"👴", c:"Arthur needs <b>something</b> from a pharmacist.", target:"chemists"}, {n:"Chloe", a:"👩", c:"Chloe is going <b>somewhere</b> to buy a charger.", target:"electrical_shop"}, {n:"Max", a:"👦", c:"Max wants <b>something</b> with lots of sugar.", target:"cake_shop"}],
+            4: [{n:"Freya", a:"👩‍🎨", c:"Freya is going <b>somewhere</b> to find a magazine.", target:"bookshop"}, {n:"Thomas", a:"👨‍🌾", c:"Thomas wants <b>something</b> to wear in the garden.", target:"clothes_shop"}, {n:"Isla", a:"👧", c:"Isla is looking for <b>somewhere</b> that sells seeds.", target:"florists"}, {n:"Henry", a:"👦", c:"Henry needs <b>something</b> electronic.", target:"electrical_shop"}, {n:"Lucy", a:"👩", c:"Lucy is going <b>somewhere</b> to buy vitamin C.", target:"chemists"}]
+        };
+
+        let state = { namedCount: 0, activeShopIdx: null, scores: [0,0,0,0,0], teamQueue: [], remaining: 25, busy: false };
+
+        function init() {
+            const top = document.getElementById('row-top');
+            const bottom = document.getElementById('row-bottom');
+            SHOPS.forEach((_, i) => {
+                const b = document.createElement('div');
+                b.className = 'building'; b.id = `build-${i}`;
+                b.innerHTML = `<span class="heavy text-7xl text-slate-900/30">?</span>`;
+                b.onclick = () => openPhase1Modal(i);
+                if(i < 3) top.appendChild(b); else bottom.appendChild(b);
+            });
+        }
+
+        /* FULLSCREEN API */
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen();
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        /* PHASE 1 MODAL */
+        function openPhase1Modal(idx) {
+            if(document.getElementById(`build-${idx}`).classList.contains('done')) return;
+            state.activeShopIdx = idx;
+            const shop = SHOPS[idx];
+            document.getElementById('modal-clues').innerHTML = shop.clues.map(c => `<div class="bg-slate-900/50 p-5 rounded-3xl text-2xl text-center border border-white/5">"${c}"</div>`).join('');
+            const choices = [...SHOPS].sort(() => Math.random() - 0.5);
+            document.getElementById('modal-choices').innerHTML = choices.map(s => `
+                <button onclick="checkPhase1Choice('${s.slug}', this)" class="bg-slate-700 p-6 rounded-[2.5rem] heavy text-2xl uppercase transition-all hover:bg-slate-600 active:scale-95">${s.label}</button>
+            `).join('');
+            document.getElementById('modal-overlay').style.display = 'flex';
+        }
+
+        function checkPhase1Choice(slug, btn) {
+            if (state.busy) return;
+            const shop = SHOPS[state.activeShopIdx];
+            const flash = document.getElementById('flash-overlay');
+            if(slug === shop.slug) {
+                state.busy = true;
+                flash.innerText = "CORRECT!"; flash.className = "flash-correct";
+                playTone(880);
+                state.namedCount++;
+                const b = document.getElementById(`build-${state.activeShopIdx}`);
+                b.classList.add('done', shop.color);
+                b.innerHTML = `<div class="flex flex-col items-center"><span class="text-7xl mb-2">${shop.icon}</span><span class="heavy text-2xl uppercase">${shop.label}</span></div>`;
+                setTimeout(() => {
+                    flash.className = ""; document.getElementById('modal-overlay').style.display = 'none';
+                    state.busy = false; if(state.namedCount === 6) showStartButton();
+                }, 1000);
+            } else {
+                flash.innerText = "WRONG!"; flash.className = "flash-wrong";
+                playTone(150, 'sawtooth');
+                btn.classList.add('bg-red-600', 'opacity-30', 'pointer-events-none');
+                setTimeout(() => { flash.className = ""; }, 600);
+            }
+        }
+
+        function showStartButton() {
+            document.getElementById('road-content').innerHTML = `
+                <button onclick="startPhase2()" class="bg-yellow-400 text-slate-900 heavy text-5xl px-20 py-6 rounded-full shadow-[0_0_60px_rgba(251,191,36,0.8)] animate-pulse uppercase italic transition-all hover:scale-105 active:scale-90">Start Game</button>`;
+        }
+
+        /* PHASE 2 COMPETITION */
+        function startPhase2() {
+            document.getElementById('screen-city').classList.remove('active');
+            document.getElementById('screen-game').classList.add('active');
+            renderGameShops(); renderScoreboard(); nextClue();
+        }
+
+        function renderScoreboard() {
+            document.getElementById('scoreboard').innerHTML = state.scores.map((s, i) => `
+                <div id="team-${i}" class="team-pill"><div class="heavy text-blue-400 text-xl">TEAM ${i+1}</div><div class="text-5xl font-black">${s}</div></div>
+            `).join('');
+        }
+
+        function renderGameShops() {
+            document.getElementById('game-shop-grid').innerHTML = SHOPS.map(s => `
+                <button onclick="handleGameSelect('${s.slug}', this)" class="shop-btn border-4 ${s.border} heavy text-3xl uppercase text-white">
+                    <span class="text-6xl mb-2">${s.icon}</span>${s.label}
+                </button>
+            `).join('');
+        }
+
+        function nextClue() {
+            if (state.remaining <= 0) { showLeaderboard(); return; }
+            if (state.teamQueue.length === 0) state.teamQueue = [0,1,2,3,4].sort(() => Math.random() - 0.5);
+            
+            const teamIdx = state.teamQueue.pop();
+            const teamClues = CLUE_DATA[teamIdx];
+            const clueIdx = Math.floor(Math.random() * teamClues.length);
+            state.currentClue = teamClues.splice(clueIdx, 1)[0];
+            state.currentClue.team = teamIdx;
+
+            document.querySelectorAll('.shop-btn').forEach(btn => btn.classList.remove('disabled'));
+            document.getElementById('avatar').innerText = state.currentClue.a;
+            document.getElementById('char-name').innerText = state.currentClue.n;
+            document.getElementById('clue-text').innerHTML = `"${state.currentClue.c}"`;
+            document.getElementById('turn-display').innerText = `TEAM ${teamIdx+1}'S TURN`;
+            document.getElementById('progress-text').innerText = `${state.remaining} MISSIONS REMAINING`;
+            document.querySelectorAll('.team-pill').forEach(p => p.classList.remove('active-team'));
+            document.getElementById(`team-${teamIdx}`).classList.add('active-team');
+            state.busy = false;
+        }
+
+        function handleGameSelect(slug, btn) {
+            if (state.busy) return;
+            const isCorrect = slug === state.currentClue.target;
+            const flash = document.getElementById('flash-overlay');
+
+            if (isCorrect) {
+                state.busy = true; state.scores[state.currentClue.team] += 10;
+                flash.innerText = "EXCELLENT!"; flash.className = "flash-correct";
+                playTone(880); state.remaining--; renderScoreboard();
+                setTimeout(() => { flash.className = ""; nextClue(); }, 1200);
+            } else {
+                state.scores[state.currentClue.team] -= 5;
+                flash.innerText = "TRY AGAIN!"; flash.className = "flash-wrong";
+                btn.classList.add('disabled'); playTone(150, 'sawtooth'); renderScoreboard();
+                setTimeout(() => { flash.className = ""; }, 600);
+            }
+        }
+
+        /* PHASE 3 LEADERBOARD */
+        function showLeaderboard() {
+            document.getElementById('screen-game').classList.remove('active');
+            document.getElementById('screen-leaderboard').classList.add('active');
+            
+            const sorted = state.scores.map((score, i) => ({ team: i+1, score }))
+                .sort((a,b) => b.score - a.score);
+
+            const colors = ['#fbbf24', '#94a3b8', '#92400e', '#334155', '#334155'];
+            document.getElementById('leaderboard-list').innerHTML = sorted.map((res, i) => `
+                <div class="rank-card bg-slate-800" style="border-color: ${colors[i] || '#334155'}">
+                    <div class="flex items-center gap-6">
+                        <span class="heavy text-6xl text-white/20">#${i+1}</span>
+                        <span class="heavy text-5xl uppercase">Team ${res.team}</span>
+                    </div>
+                    <span class="heavy text-5xl text-blue-400">${res.score} PTS</span>
+                </div>
+            `).join('');
+        }
+
+        const audio = new (window.AudioContext)();
+        function playTone(freq, type='sine') {
+            const o=audio.createOscillator(), g=audio.createGain();
+            o.type=type; o.frequency.value=freq; g.gain.value=0.1;
+            o.connect(g); g.connect(audio.destination);
+            o.start(); o.stop(audio.currentTime+0.4);
+        }
+
+        init();
+    </script>
+</body>
+</html>
